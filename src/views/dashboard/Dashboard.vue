@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue';
 import { api } from '../../api/client';
+import GoogleSignIn from '../../components/GoogleSignIn.vue';
 import DashboardLayout from '../../layouts/DashboardLayout.vue';
 
 const memorials = ref([]);
@@ -45,6 +46,9 @@ onMounted(load);
 
 <template>
     <DashboardLayout>
+        <div class="mb-4 max-w-xs">
+            <GoogleSignIn label="Подключить Google к аккаунту" />
+        </div>
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h1 class="text-3xl font-bold">Анкеты</h1>

@@ -12,12 +12,13 @@ const logout = async () => {
 <template>
     <main class="min-h-screen bg-slate-100">
         <header class="border-b border-slate-200 bg-white">
-            <div class="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
+            <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4">
                 <router-link to="/dashboard" class="text-lg font-bold">
                     Memorial Service
                 </router-link>
 
-                <nav class="flex items-center gap-3">
+                <nav class="flex flex-wrap items-center gap-3">
+                    <router-link to="/dashboard/family-tree" class="text-sm font-semibold text-slate-600">Древо</router-link>
                     <router-link
                         to="/dashboard/plans"
                         class="text-sm font-semibold text-slate-600 hover:text-slate-950"

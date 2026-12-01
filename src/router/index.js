@@ -9,6 +9,8 @@ import Dashboard from '../views/dashboard/Dashboard.vue';
 import Plans from '../views/dashboard/Plans.vue';
 import MemorialForm from '../views/dashboard/MemorialForm.vue';
 
+import FamilyTree from '../views/dashboard/FamilyTree.vue';
+import GoogleCallback from '../views/auth/GoogleCallback.vue';
 import MemorialPublic from '../views/public/MemorialPublic.vue';
 
 const routes = [
@@ -38,6 +40,9 @@ const routes = [
         meta: { auth: true },
     },
 
+    { path: '/auth/google/callback', component: GoogleCallback },
+    { path: '/dashboard/family-tree', component: FamilyTree, meta: { auth: true } },
+    { path: '/tree/:token', component: FamilyTree },
     { path: '/m/:slug', component: MemorialPublic },
 ];
 

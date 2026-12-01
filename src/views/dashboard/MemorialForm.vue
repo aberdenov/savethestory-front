@@ -9,15 +9,21 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import { api, uploadImage } from '../../api/client';
 import DashboardLayout from '../../layouts/DashboardLayout.vue';
+import BurialMap from '../../components/BurialMap.vue';
+import FeedbackForm from '../../components/FeedbackForm.vue';
+import ShareLink from '../../components/ShareLink.vue';
+import { memorialFactFields } from '../../components/memorialFacts';
 import QrcodeVue from 'qrcode.vue';
 
 const route = useRoute();
+const familyPersonId = ref(null);
 const router = useRouter();
 
 const id = computed(() => route.params.id);
 const error = ref('');
 const uploadingMainPhoto = ref(false);
 const qrBoxRef = ref(null);
+const hostingExpiresAt = ref(null);
 const autosaveStatus = ref('');
 const autosaveTimer = ref(null);
 const isAutosaving = ref(false);
@@ -61,6 +67,7 @@ const currentPlan = computed(
 const tabs = [
     { key: 'main', label: 'Основное' },
     { key: 'facts', label: 'Факты' },
+    { key: 'burial', label: 'Место захоронения' },
     { key: 'bio', label: 'Биография' },
     { key: 'timeline', label: 'Хронология' },
     { key: 'photos', label: 'Галерея' },
@@ -72,7 +79,7 @@ const tabs = [
 const visibleTabs = computed(() => {
     if (packageCode.value === 'free' || packageCode.value === 'memory') {
         return tabs.filter((tab) =>
-            ['main', 'bio'].includes(tab.key),
+            ['main', 'bio', 'facts', 'burial'].includes(tab.key),
         );
     }
 
@@ -92,6 +99,11 @@ const form = reactive({
     short_description: '',
     biography: '',
     closing_text: '',
+    life_facts: {},
+    burial_latitude: null,
+    burial_longitude: null,
+    burial_cemetery: '',
+    burial_plot: '',
     facts: [
         {
             title: 'Человек света',
@@ -123,7 +135,24 @@ const addQuote = () => {
 };
 
 const load = async () => {
-    if (!id.value) return;
+    if (!id.value) {
+        if (typeof route.query.person !== 'string') return;
+        try {
+            const { data } = await api.get('/family-tree');
+            const person = data.people.find(item => item.id === route.query.person);
+            if (!person || person.memorial_id) {
+                error.value = 'Запись в древе изменилась. Откройте её снова.';
+                return;
+            }
+            familyPersonId.value = person.id;
+            form.full_name = [person.first_name, person.last_name].filter(Boolean).join(' ');
+            form.birth_date = person.birth_date || '';
+            form.death_date = person.death_date || '';
+        } catch {
+            error.value = 'Не удалось загрузить данные из древа.';
+        }
+        return;
+    }
 
     const { data } = await api.get(`/memorials/${id.value}`);
 
@@ -132,6 +161,7 @@ const load = async () => {
         birth_date: data.birth_date || '',
         death_date: data.death_date || '',
         facts: data.facts || [],
+        life_facts: data.life_facts || {},
         qualities: data.qualities || [],
         photos: data.photos || [],
         timelines: data.timelines || [],
@@ -141,6 +171,7 @@ const load = async () => {
     });
 
     packageCode.value = data.package_code || 'free';
+    hostingExpiresAt.value = data.hosting_expires_at;
 
     // Эти поля отправлять обратно при сохранении нельзя.
     delete form.package_code;
@@ -149,6 +180,11 @@ const load = async () => {
 
     assets.value = data.assets || [];
 };
+
+function pickBurial({ latitude, longitude }) {
+    form.burial_latitude = latitude;
+    form.burial_longitude = longitude;
+}
 
 const savePayload = () => {
     const { slug, ...payload } = form;
@@ -162,10 +198,10 @@ const save = async () => {
         if (id.value) {
             await api.put(`/memorials/${id.value}`, savePayload());
         } else {
-            await api.post('/memorials', savePayload());
+            await api.post('/memorials', { ...savePayload(), family_person_id: familyPersonId.value });
         }
 
-        router.push('/dashboard');
+        router.push(familyPersonId.value ? '/dashboard/family-tree' : '/dashboard');
     } catch (e) {
         error.value = e.response?.data?.message || 'Ошибка сохранения';
     }
@@ -567,11 +603,30 @@ onBeforeUnmount(() => {
                     </label>
                 </section>
 
+                <section v-if="activeTab === 'burial'" class="card space-y-4">
+                    <h2 class="text-xl font-bold">Место захоронения</h2>
+                    <p class="text-sm text-slate-600">Нажмите на место на карте или введите координаты вручную. Точка будет видна на опубликованной странице.</p>
+                    <BurialMap :latitude="form.burial_latitude" :longitude="form.burial_longitude" editable @pick="pickBurial" />
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <label>Широта<input v-model.number="form.burial_latitude" type="number" min="-90" max="90" step="any" class="input" /></label>
+                        <label>Долгота<input v-model.number="form.burial_longitude" type="number" min="-180" max="180" step="any" class="input" /></label>
+                        <label>Кладбище<input v-model.trim="form.burial_cemetery" maxlength="255" class="input" /></label>
+                        <label>Участок или ряд<input v-model.trim="form.burial_plot" maxlength="255" class="input" /></label>
+                    </div>
+                    <button type="button" class="btn-secondary" @click="pickBurial({ latitude: null, longitude: null })">Убрать точку</button>
+                </section>
+
                 <section
                     v-if="activeTab === 'facts'"
                     class="card space-y-4"
                 >
-                    <div class="space-y-3">
+                    <div class="grid gap-3 md:grid-cols-2">
+                        <label v-for="(label, key) in memorialFactFields" :key="key" class="block">
+                            <span class="label">{{ label }}</span>
+                            <textarea v-model="form.life_facts[key]" class="input mt-1" maxlength="2000" rows="2" />
+                        </label>
+                    </div>
+                    <div v-if="currentPlan.media" class="space-y-3">
                         <div class="flex items-center justify-between">
                             <span class="label">Факты</span>
                             <button
@@ -1062,7 +1117,9 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
 
-                <div v-if="form.slug" class="card">
+                <div v-if="form.slug" class="card space-y-3">
+                    <ShareLink v-if="form.status === 'published' && (!hostingExpiresAt || new Date(hostingExpiresAt) > new Date())"
+                        :url="publicUrl + '?view=1'" label="Поделиться страницей памяти" />
                     <h3 class="font-bold">QR-код страницы</h3>
 
                     <p class="mt-2 text-sm text-slate-500">
@@ -1096,5 +1153,6 @@ onBeforeUnmount(() => {
                 </div>
             </aside>
         </form>
+        <div class="mt-6"><FeedbackForm /></div>
     </DashboardLayout>
 </template>

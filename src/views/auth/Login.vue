@@ -4,6 +4,8 @@ import { useRouter } from "vue-router";
 import { useAuthStore } from "../../stores/auth";
 import AuthLayout from "../../layouts/AuthLayout.vue";
 
+import GoogleSignIn from '../../components/GoogleSignIn.vue';
+
 const router = useRouter();
 const auth = useAuthStore();
 const error = ref("");
@@ -37,6 +39,7 @@ const submit = async () => {
             <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
             <button class="btn-primary w-full">Войти</button>
         </form>
+        <GoogleSignIn />
 
         <div class="mt-5 flex justify-between text-sm">
             <router-link class="font-semibold" to="/register">Регистрация</router-link>

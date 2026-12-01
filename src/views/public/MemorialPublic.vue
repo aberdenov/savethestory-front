@@ -1,11 +1,23 @@
 <script setup>
 import { computed, ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
+import BurialMap from '../../components/BurialMap.vue';
+import FeedbackForm from '../../components/FeedbackForm.vue';
+import ShareLink from '../../components/ShareLink.vue';
+import { memorialFactFields } from '../../components/memorialFacts';
 import { api } from '../../api/client';
 
 const route = useRoute();
 
 const memorial = ref(null);
+const viewOnly = computed(() => route.query.view === '1');
+const shareUrl = computed(() => new URL(route.path + '?view=1', location.origin).href);
+const directionsUrl = computed(() => {
+    const latitude = memorial.value?.burial_latitude;
+    const longitude = memorial.value?.burial_longitude;
+    if (latitude == null || longitude == null) return '';
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(latitude + ',' + longitude);
+});
 const galleryItems = computed(() => [
     ...(memorial.value?.photos || []).map((photo, index) => ({
         ...photo,
@@ -34,6 +46,7 @@ const quoteSending = ref(false);
 const quoteError = ref('');
 const quoteMediaInput = ref(null);
 const quoteMediaPreview = ref('');
+const quoteStorageLimitMessage = 'Загрузка мультимедиа превышает общий лимит памяти для воспоминаний — 100 МБ. Выберите файл меньшего размера или отправьте воспоминание без мультимедиа.';
 
 const clearQuoteMedia = () => {
     if (quoteMediaPreview.value) URL.revokeObjectURL(quoteMediaPreview.value);
@@ -56,9 +69,13 @@ onBeforeUnmount(clearQuoteMedia);
 
 const sendQuote = async () => {
     if (quoteSending.value) return;
-    quoteSending.value = true;
     quoteSuccess.value = false;
     quoteError.value = '';
+    if (quoteMedia.value?.size > 100 * 1024 * 1024) {
+        quoteError.value = quoteStorageLimitMessage;
+        return;
+    }
+    quoteSending.value = true;
     try {
         const body = new FormData();
         Object.entries(quoteForm).forEach(([key, value]) => body.append(key, value));
@@ -70,8 +87,10 @@ const sendQuote = async () => {
         clearQuoteMedia();
         quoteSuccess.value = true;
     } catch (e) {
-        quoteError.value = Object.values(e.response?.data?.errors || {}).flat().join(' ')
-            || e.response?.data?.message || 'Не удалось отправить воспоминание. Попробуйте ещё раз.';
+        quoteError.value = e.response?.status === 413
+            ? 'Файл мультимедиа слишком большой для загрузки. Выберите файл меньшего размера или отправьте воспоминание без мультимедиа.'
+            : Object.values(e.response?.data?.errors || {}).flat().join(' ')
+                || e.response?.data?.message || 'Не удалось отправить воспоминание. Попробуйте ещё раз.';
     } finally {
         quoteSending.value = false;
     }
@@ -141,6 +160,7 @@ onMounted(async () => {
                             {{ memorial.full_name }}
                         </h1>
 
+                        <div class="mt-5"><ShareLink :url="shareUrl" label="Поделиться страницей памяти" /></div>
                         <p class="mt-5 text-xl text-[#d7dce6]">
                             {{ formatDate(memorial.birth_date) }} —
                             {{ formatDate(memorial.death_date) }}
@@ -170,6 +190,12 @@ onMounted(async () => {
                         </div>
 
                         <div class="mt-8 grid gap-4 md:grid-cols-3">
+                            <template v-for="(label, key) in memorialFactFields" :key="key">
+                                <article v-if="memorial.life_facts?.[key]" class="rounded-2xl border border-white/10 bg-white/5 p-4">
+                                    <strong>{{ label }}</strong>
+                                    <p class="mt-1 whitespace-pre-line text-sm text-white/70">{{ memorial.life_facts[key] }}</p>
+                                </article>
+                            </template>
                             <div
                                 v-for="fact in memorial.facts"
                                 :key="fact.title"
@@ -228,9 +254,10 @@ onMounted(async () => {
                         </p>
                     </article>
 
-                    <aside
+                    <details v-if="memorial.timelines?.length"
                         class="rounded-3xl border border-white/10 bg-white/[.04] p-7"
                     >
+                        <summary class="cursor-pointer font-semibold">Хронология</summary>
                         <div
                             v-for="item in memorial.timelines"
                             :key="item.id"
@@ -245,55 +272,72 @@ onMounted(async () => {
                                 {{ item.description }}
                             </p>
                         </div>
-                    </aside>
+                    </details>
                 </div>
             </section>
 
-            <section
+            <section v-if="(memorial.life_sections || memorial.lifeSections || []).length || memorial.qualities?.length"
                 class="mx-auto max-w-7xl px-5 py-20"
             >
-                <div class="mb-8">
-                    <p
-                        class="text-sm font-bold uppercase tracking-[.18em] text-[#d6b27b]"
-                    >
-                        Путь
-                    </p>
-
-                    <h2 class="mt-3 font-serif text-3xl font-bold md:text-5xl">
-                        Ключевые этапы его истории
-                    </h2>
-                </div>
-
-                <div
-                    class="rounded-[28px] border border-white/10 bg-white/[.04] p-7 md:p-8"
-                >
+                <details class="rounded-3xl border border-white/10 bg-white/[.04] p-5">
+                    <summary class="cursor-pointer font-semibold">Этапы жизни</summary>
                     <div
-                        v-for="item in (memorial.life_sections || memorial.lifeSections || [])"
-                        :key="item.id || item.title"
-                        class="grid gap-4 border-b border-white/10 py-6 md:grid-cols-[250px_1fr]"
-                    >
-                        <div class="font-bold uppercase text-[#d6b27b]">
-                            {{ item.title }}
-                        </div>
-
-                        <div class="font-semibold leading-relaxed text-white/75">
-                            {{ item.text }}
-                        </div>
-                    </div>
-
-                    <div
-                        v-if="memorial.qualities?.length"
-                        class="grid gap-3 pt-6 md:grid-cols-3"
+                        class="rounded-[28px] border border-white/10 bg-white/[.04] p-7 md:p-8"
                     >
                         <div
-                            v-for="quality in memorial.qualities"
-                            :key="quality"
-                            class="rounded-2xl border border-white/10 bg-gradient-to-b from-white/[.10] to-white/[.04] px-6 py-5 text-center font-bold text-white shadow-inner"
+                            v-for="item in (memorial.life_sections || memorial.lifeSections || [])"
+                            :key="item.id || item.title"
+                            class="grid gap-4 border-b border-white/10 py-6 md:grid-cols-[250px_1fr]"
                         >
-                            {{ quality }}
+                            <div class="font-bold uppercase text-[#d6b27b]">
+                                {{ item.title }}
+                            </div>
+
+                            <div class="font-semibold leading-relaxed text-white/75">
+                                {{ item.text }}
+                            </div>
+                        </div>
+
+                        <div
+                            v-if="memorial.qualities?.length"
+                            class="grid gap-3 pt-6 md:grid-cols-3"
+                        >
+                            <div
+                                v-for="quality in memorial.qualities"
+                                :key="quality"
+                                class="rounded-2xl border border-white/10 bg-gradient-to-b from-white/[.10] to-white/[.04] px-6 py-5 text-center font-bold text-white shadow-inner"
+                            >
+                                {{ quality }}
+                            </div>
                         </div>
                     </div>
+                </details>
+            </section>
+
+            <section v-if="memorial.relatives?.parents?.length || memorial.relatives?.children?.length"
+                class="mx-auto max-w-7xl space-y-4 px-5 py-10">
+                <h2 class="font-serif text-3xl font-bold">Родственники</h2>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <template v-for="(label, kind) in { parents: 'Родители', children: 'Дети' }" :key="kind">
+                        <div v-if="memorial.relatives[kind]?.length" class="rounded-2xl border border-white/10 p-5">
+                            <h3 class="mb-2 font-semibold">{{ label }}</h3>
+                            <ul class="space-y-1">
+                                <li v-for="(relative, index) in memorial.relatives[kind]" :key="index">
+                                    {{ relative.name || 'Имя неизвестно' }}
+                                    <span v-if="relative.birth_year" class="ml-2 text-sm text-white/60">{{ relative.birth_year }}</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </template>
                 </div>
+            </section>
+
+            <section v-if="directionsUrl || memorial.burial_cemetery || memorial.burial_plot" class="mx-auto max-w-7xl space-y-4 px-5 py-10">
+                <h2 class="font-serif text-3xl font-bold">Место захоронения</h2>
+                <p v-if="memorial.burial_cemetery">{{ memorial.burial_cemetery }}</p>
+                <p v-if="memorial.burial_plot">Участок или ряд: {{ memorial.burial_plot }}</p>
+                <BurialMap v-if="directionsUrl" :latitude="memorial.burial_latitude" :longitude="memorial.burial_longitude" />
+                <a v-if="directionsUrl" :href="directionsUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary inline-block">Построить маршрут</a>
             </section>
 
             <section class="mx-auto max-w-7xl px-5 py-20">
@@ -420,7 +464,7 @@ onMounted(async () => {
                     </blockquote>
                 </div>
 
-                <form
+                <form v-if="!viewOnly"
                     class="mt-10 rounded-3xl bg-white p-6 text-black"
                     @submit.prevent="sendQuote"
                 >
@@ -503,5 +547,6 @@ onMounted(async () => {
                 </div>
             </section>
         </template>
+        <footer class="mx-auto max-w-7xl px-5 py-8"><FeedbackForm /></footer>
     </main>
 </template>
